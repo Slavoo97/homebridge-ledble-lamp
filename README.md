@@ -4,12 +4,12 @@ HomeKit control for the cheap **Bluetooth RGB LED strip controllers that use the
 
 ## Supported controllers
 
-The small inline “Bluetooth RGB controller” dongles sold on AliExpress, eBay and Temu, usually bundled with 5050 RGB strips:
+The small inline “Bluetooth RGB controller” dongles sold on AliExpress, eBay and Temu, usually bundled with 5050 RGB strips. They come in white or black, with a DC jack on one end, a 4-pin `V+ G R B` output on the other and a sticker with a QR code for the app:
 
-```
- DC jack ──┤ INPUT  V- V+ │ QR code │ OUTPUT  V+ G R B ├── 4-pin RGB strip
- (5–24 V)  └─────────── small white or black plastic body ───────────┘
-```
+<p align="center">
+  <img src="docs/controller.jpg" width="380" alt="Mini inline Bluetooth RGB controller in white and black, with DC jack input and a V+ G R B output">
+  <br><sub>Typical product photo from an eBay listing</sub>
+</p>
 
 - Phone app: **LED LAMP** (iOS and Android)
 - Bluetooth name: `LEDBLE-01-xxxx`
