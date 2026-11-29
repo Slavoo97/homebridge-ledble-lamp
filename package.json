@@ -1,0 +1,24 @@
+{
+  "name": "homebridge-ledble-lamp",
+  "displayName": "LEDBLE Strip (LED LAMP app)",
+  "version": "1.0.0",
+  "description": "HomeKit control for cheap LEDBLE-01 Bluetooth RGB strip controllers that use the LED LAMP app",
+  "main": "index.js",
+  "license": "MIT",
+  "keywords": ["homebridge-plugin", "ledble", "led-lamp", "bluetooth", "ble", "rgb", "led-strip"],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Slavoo97/homebridge-ledble-lamp.git"
+  },
+  "files": ["index.js", "config.schema.json", "README.md", "LICENSE"],
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "homebridge": "^1.8.0 || ^2.0.0-beta.0",
+    "node": ">=18"
+  },
+  "dependencies": {
+    "@stoprocent/noble": "2.3.2"
+  }
+}

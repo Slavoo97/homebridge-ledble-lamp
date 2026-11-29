@@ -1,0 +1,25 @@
+{
+  "pluginAlias": "LedBle",
+  "pluginType": "platform",
+  "singular": true,
+  "headerDisplay": "LEDBLE-01 Bluetooth RGB strip controllers (LED LAMP app). Close the LED LAMP app on your phone: the controller accepts only one connection at a time.",
+  "footerDisplay": "Find the MAC address with a BLE scanner such as nRF Connect; the controller advertises as LEDBLE-01-xxxx.",
+  "schema": {
+    "type": "object",
+    "properties": {
+      "name": { "title": "Platform name", "type": "string", "default": "LEDBLE" },
+      "devices": {
+        "title": "Strips",
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": { "title": "Name in the Home app", "type": "string", "required": true, "placeholder": "LED strip" },
+            "mac": { "title": "Bluetooth MAC address", "type": "string", "required": true, "pattern": "^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$", "placeholder": "C0:00:00:00:12:34" },
+            "keepConnected": { "title": "Keep the connection open (instant response)", "type": "boolean", "default": true }
+          }
+        }
+      }
+    }
+  }
+}
