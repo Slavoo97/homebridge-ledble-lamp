@@ -1,5 +1,7 @@
 # homebridge-ledble-lamp
 
+[![npm](https://img.shields.io/npm/v/homebridge-ledble-lamp)](https://www.npmjs.com/package/homebridge-ledble-lamp)
+
 HomeKit control for the cheap **Bluetooth RGB LED strip controllers that use the “LED LAMP” app** and advertise as **`LEDBLE-01-xxxx`**. Turn the strip on and off and set brightness and colour from the Home app, Siri, scenes and automations. Everything runs locally over Bluetooth LE. No cloud and no phone are involved.
 
 ## Supported controllers
@@ -58,10 +60,10 @@ Tested on a Raspberry Pi 4 with its built-in Bluetooth, Homebridge 1.11 in the o
 
 ## Installation
 
-The plugin is not published on npm. Install it from the release tarball in the Homebridge storage folder. In the Homebridge UI, open the **Terminal** (the shell already starts in the storage folder, normally `/var/lib/homebridge`):
+In the Homebridge UI, open **Plugins**, search for `homebridge-ledble-lamp` and click **Install**. Or install it from the command line in the Homebridge storage folder:
 
 ```bash
-npm install --save https://github.com/Slavoo97/homebridge-ledble-lamp/releases/download/v1.0.0/homebridge-ledble-lamp-1.0.0.tgz
+npm install homebridge-ledble-lamp
 ```
 
 Then add the platform, either in the plugin settings in the Homebridge UI or in `config.json`, and restart Homebridge:
