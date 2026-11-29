@@ -21,8 +21,11 @@ const PLATFORM_NAME = 'LedBle';
 
 const SERVICE_UUID = 'ffe0';
 const CHAR_UUID = 'ffe1';
-// noble's default supervision timeout is 420 ms, far too short for these weak radios
-const CONN_PARAMS = { minInterval: 0x0018, maxInterval: 0x0030, latency: 0, timeout: 0x0190 };
+// noble's default supervision timeout is 420 ms, far too short for these weak radios: allow 6 s fades
+const CONN_PARAMS = { minInterval: 0x0018, maxInterval: 0x0030, latency: 0, timeout: 0x0258 };
+const SUPERVISION_MS = CONN_PARAMS.timeout * 10;
+// the controller has a tiny buffer: do not burst frames
+const FRAME_GAP_MS = 40;
 const UNREACHABLE_AFTER_MS = 120000;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -152,13 +155,16 @@ class LedBleLink {
     p.once('disconnect', (reason) => {
       this.char = null;
       this.log.debug(`[${this.name}] disconnected (${reason})`);
-      if (this.onLost) this.onLost(Date.now() - this.lastWrite < 2000);
+      // a frame written while the link was already fading may never have arrived
+      if (this.onLost) this.onLost(Date.now() - this.lastWrite < SUPERVISION_MS + 1000);
     });
     this.log.debug(`[${this.name}] connected, RSSI ${p.rssi} dBm`);
   }
 
   async write(buf) {
     if (!this.connected) throw new Error('not connected');
+    const wait = this.lastWrite + FRAME_GAP_MS - Date.now();
+    if (wait > 0) await sleep(wait);
     await withTimeout(this.char.writeAsync(buf, true), 5000, 'write');
     this.lastWrite = Date.now();
   }

@@ -30,7 +30,7 @@ Other cheap controllers use different protocols and are **not** supported by thi
 
 - HomeKit Lightbulb with on/off, brightness, hue and saturation
 - Keeps one Bluetooth connection open, so commands apply immediately. It reconnects automatically after power cuts or dropouts.
-- Survives weak signal: longer link supervision timeout, retries with backoff, and the full state is resent if a command may have been lost
+- Survives weak signal: the link tolerates 6‑second fades, failed attempts are retried with backoff, and the full state is resent if a command may have been lost
 - Shows **No Response** in the Home app after the strip has been unreachable for 2 minutes, for example when it is switched off at the wall
 - The IR remote that came with the strip keeps working, but its changes are not reported back to HomeKit
 
@@ -44,7 +44,7 @@ strip → host   03 1700                Exchange MTU Response (nobody asked for 
 strip → host   11 06 0100 ffff e0ff   the real answer, dropped by noble ("no current command")
 ```
 
-This is why general-purpose plugins such as Magic Blue never move the strip. They also use the wrong command set and the wrong characteristic handle. This plugin patches noble at runtime so that it skips the MTU exchange and ignores MTU responses it did not request. Discovery then takes under a second.
+This is why general-purpose plugins such as Magic Blue never move the strip. They also use the wrong command set and the wrong characteristic handle. This plugin patches noble at runtime so that it skips the MTU exchange and ignores MTU responses it did not request. Discovery then takes under a second. The patch also covers another case. Plugins that bundle their own copy of noble, such as SwitchBot, see every Bluetooth connection in the Homebridge process and send their own MTU request on it.
 
 ## Requirements
 
