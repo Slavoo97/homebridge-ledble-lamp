@@ -199,11 +199,17 @@ class LedBleLink {
     }
     const p = this.peripheral;
     p.removeAllListeners('disconnect');
-    try {
-      await withTimeout(p.connectAsync(CONN_PARAMS), 12000, 'connect');
-    } catch (e) {
-      try { p.cancelConnect(); } catch (_) { /* ignore */ }
-      throw e;
+    if (p.state === 'connected') {
+      // the kernel makes the connection and keeps trying after an attempt timed out here, so the
+      // link can come up later on its own; noble would refuse a new attempt ("already connected")
+      this.log.debug(`[${this.name}] taking over a connection that completed after its attempt timed out`);
+    } else {
+      try {
+        await withTimeout(p.connectAsync(CONN_PARAMS), 12000, 'connect');
+      } catch (e) {
+        try { p.cancelConnect(); } catch (_) { /* ignore */ }
+        throw e;
+      }
     }
     try {
       const { characteristics } = await withTimeout(
