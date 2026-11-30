@@ -1,7 +1,7 @@
 {
   "name": "homebridge-ledble-lamp",
   "displayName": "LEDBLE Strip (LED LAMP app)",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "HomeKit control for cheap LEDBLE-01 Bluetooth RGB strip controllers that use the LED LAMP app",
   "main": "index.js",
   "license": "MIT",

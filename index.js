@@ -13,6 +13,12 @@
  * Response" (03 17 00). noble matches it to whatever request is pending, then drops the real answer,
  * so service discovery never finishes. patchGatt() makes noble skip the MTU exchange and ignore
  * MTU responses it did not ask for.
+ *
+ * Adapter resets: every noble instance sends HCI Reset when it starts (another plugin, a scan script).
+ * The controller then drops all links without a Disconnection Complete event, and noble keeps the dead
+ * link forever: writes without response still "succeed" and nothing reconnects. watchAdapter() and the
+ * write acknowledgement check detect this and hand noble the missing event (see forgetLink).
+ * Both rely on internals of the pinned @stoprocent/noble 2.3.2.
  */
 const path = require('path');
 
@@ -27,6 +33,15 @@ const SUPERVISION_MS = CONN_PARAMS.timeout * 10;
 // the controller has a tiny buffer: do not burst frames
 const FRAME_GAP_MS = 40;
 const UNREACHABLE_AFTER_MS = 120000;
+// a live link reports every packet as sent within a few connection intervals; a fading one is
+// disconnected by the controller after SUPERVISION_MS. Still unsent after this means a dead link.
+const ACK_TIMEOUT_MS = SUPERVISION_MS + 2000;
+// tell the user when a command had to wait this long for the connection
+const SLOW_COMMAND_MS = 3000;
+
+const HCI_EVENT_PKT = 0x04;
+const EVT_DISCONN_COMPLETE = 0x05;
+const REASON_CONNECTION_TIMEOUT = 0x08;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -84,6 +99,47 @@ function patchGatt() {
   Gatt.prototype.__ledblePatched = true;
 }
 
+/** HCI Disconnection Complete event as the controller would send it (status 0). */
+function disconnectEvent(handle, reason) {
+  return Buffer.from([HCI_EVENT_PKT, EVT_DISCONN_COMPLETE, 4, 0x00, handle & 0xff, handle >> 8, reason]);
+}
+
+function linkHandle(peripheral) {
+  const b = noble && noble._bindings;
+  const handle = b && b._handles && peripheral ? b._handles[peripheral.id] : undefined;
+  return typeof handle === 'number' ? handle : null;
+}
+
+/** Make noble drop a link the controller no longer has, through its normal disconnect path. */
+function forgetLink(peripheral) {
+  const handle = linkHandle(peripheral);
+  if (handle === null) return false;
+  noble._bindings._hci.onSocketData(disconnectEvent(handle, REASON_CONNECTION_TIMEOUT));
+  return true;
+}
+
+/** True while packets written on the link have not been reported as sent by the controller. */
+function hasUnsentPackets(peripheral) {
+  const handle = linkHandle(peripheral);
+  if (handle === null) return false;
+  const hci = noble._bindings._hci;
+  const conn = hci._aclConnections && hci._aclConnections.get(handle);
+  return !!(conn && conn.pending > 0) || (hci._aclQueue || []).some((a) => a.handle === handle);
+}
+
+// links to drop when the adapter is reset; noble fires 'reset' for its own resets too, but it only
+// resets before connecting while it has no links at all, so a link that is up was not reset by us
+const links = new Set();
+let adapterWatched = false;
+function watchAdapter() {
+  const hci = noble && noble._bindings && noble._bindings._hci;
+  if (adapterWatched || !hci) return;
+  adapterWatched = true;
+  hci.on('reset', () => {
+    for (const link of links) if (link.connected) link.drop('the Bluetooth adapter was reset by another program');
+  });
+}
+
 // one radio: scan and connect one device at a time
 let bleChain = Promise.resolve();
 function bleLock(fn) {
@@ -101,6 +157,9 @@ class LedBleLink {
     this.char = null;
     this.lastWrite = 0;
     this.onLost = null;
+    this.dead = false;
+    this.ackTimer = null;
+    links.add(this);
   }
 
   get connected() {
@@ -130,6 +189,7 @@ class LedBleLink {
   async connect() {
     const nb = getNoble();
     await nb.waitForPoweredOnAsync(15000);
+    watchAdapter();
     if (!this.peripheral) {
       this.peripheral = await this.find(nb, 20000);
       if (!this.peripheral) throw new Error('not advertising (no power, out of range, or connected to the phone app)');
@@ -154,9 +214,13 @@ class LedBleLink {
     }
     p.once('disconnect', (reason) => {
       this.char = null;
+      clearTimeout(this.ackTimer);
       this.log.debug(`[${this.name}] disconnected (${reason})`);
-      // a frame written while the link was already fading may never have arrived
-      if (this.onLost) this.onLost(Date.now() - this.lastWrite < SUPERVISION_MS + 1000);
+      // a frame written while the link was already fading may never have arrived; on a dead link
+      // nothing written since it died has
+      const maybeLost = this.dead || Date.now() - this.lastWrite < SUPERVISION_MS + 1000;
+      this.dead = false;
+      if (this.onLost) this.onLost(maybeLost);
     });
     this.log.debug(`[${this.name}] connected, RSSI ${p.rssi} dBm`);
   }
@@ -167,9 +231,27 @@ class LedBleLink {
     if (wait > 0) await sleep(wait);
     await withTimeout(this.char.writeAsync(buf, true), 5000, 'write');
     this.lastWrite = Date.now();
+    clearTimeout(this.ackTimer);
+    this.ackTimer = setTimeout(() => {
+      if (this.connected && hasUnsentPackets(this.peripheral)) this.drop('the Bluetooth link stopped sending');
+    }, ACK_TIMEOUT_MS);
+  }
+
+  /** The link is dead but noble does not know it: tell noble, which then fires 'disconnect'. */
+  drop(why) {
+    if (!this.connected) return;
+    this.log.info(`[${this.name}] ${why}, reconnecting`);
+    this.dead = true;
+    if (!forgetLink(this.peripheral)) {
+      this.dead = false;
+      this.char = null;
+      if (this.onLost) this.onLost(true);
+    }
   }
 
   async close() {
+    clearTimeout(this.ackTimer);
+    links.delete(this);
     if (this.peripheral && this.peripheral.state === 'connected') {
       await withTimeout(this.peripheral.disconnectAsync(), 5000, 'disconnect').catch(() => {});
     }
@@ -194,6 +276,7 @@ class LedBleAccessory {
     // so a Homebridge restart never switches the strip on or off by itself
     this.sent = Object.assign({}, this.state);
     this.failingSince = 0;
+    this.pendingSince = 0;
     this.stopped = false;
     this.wake = null;
 
@@ -229,6 +312,7 @@ class LedBleAccessory {
   set(patch) {
     Object.assign(this.state, patch);
     this.accessory.context.state = this.state;
+    if (!this.pendingSince && this.dirty()) this.pendingSince = Date.now();
     this.kick();
   }
 
@@ -282,6 +366,7 @@ class LedBleAccessory {
     while (!this.stopped) {
       const work = this.dirty() || (this.keepConnected && !this.link.connected);
       if (!work) {
+        this.pendingSince = 0;
         await this.idle(30000);
         continue;
       }
@@ -289,6 +374,13 @@ class LedBleAccessory {
         await sleep(60); // HomeKit sends hue and saturation separately; let both arrive
         await this.link.ensure();
         if (this.dirty()) await this.sendDiff();
+        if (this.pendingSince && !this.dirty()) {
+          const waited = Date.now() - this.pendingSince;
+          if (waited > SLOW_COMMAND_MS) {
+            this.log.info(`[${this.name}] applied ${Math.round(waited / 1000)} s late, after waiting for the Bluetooth connection`);
+          }
+          this.pendingSince = 0;
+        }
         if (this.failingSince) this.log.info(`[${this.name}] reachable again`);
         this.failingSince = 0;
         backoff = 1000;
@@ -358,3 +450,6 @@ module.exports = (api) => {
 };
 module.exports.hsvToRgb = hsvToRgb;
 module.exports.cmd = cmd;
+module.exports.disconnectEvent = disconnectEvent;
+// for tests only
+module.exports._internals = { getNoble, watchAdapter, hasUnsentPackets, LedBleLink };

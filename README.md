@@ -33,6 +33,7 @@ Other cheap controllers use different protocols and are **not** supported by thi
 - HomeKit Lightbulb with on/off, brightness, hue and saturation
 - Keeps one Bluetooth connection open, so commands apply immediately. It reconnects automatically after power cuts or dropouts.
 - Survives weak signal: the link tolerates 6‑second fades, failed attempts are retried with backoff, and the full state is resent if a command may have been lost
+- Recovers when another program resets the Bluetooth adapter. Every noble-based program does that when it starts, and the strip's connection then dies without any notice.
 - Shows **No Response** in the Home app after the strip has been unreachable for 2 minutes, for example when it is switched off at the wall
 - The IR remote that came with the strip keeps working, but its changes are not reported back to HomeKit
 
@@ -93,7 +94,8 @@ The strip appears in the Home app with your other Homebridge accessories. No sep
 ## Troubleshooting
 
 - **“not advertising” in the log.** The controller accepts only one connection at a time. Close the LED LAMP app, or turn Bluetooth off on the phone, and check that the strip has power.
-- **Slow or unstable.** These controllers have very weak radios: −90 dBm at 4 m was measured where other devices showed −50 dBm. Keep the Homebridge host within a few metres. The plugin reconnects on its own, but each reconnect takes a few seconds.
+- **Slow or unstable.** These controllers have very weak radios: −90 dBm at 4 m was measured where other devices showed −50 dBm. Keep the Homebridge host within a few metres. The plugin reconnects on its own, but each reconnect takes a few seconds. A command that had to wait more than 3 seconds for the connection is logged as “applied N s late”.
+- **“the Bluetooth adapter was reset by another program” in the log.** Another plugin or a script using noble started and reset the adapter. The plugin reconnects and resends the current state, which takes a few seconds.
 - **Details.** Turn on Homebridge debug mode to see connections, signal strength and every command sent.
 
 ## Protocol

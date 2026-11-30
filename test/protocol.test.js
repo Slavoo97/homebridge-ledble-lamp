@@ -37,3 +37,13 @@ test('HomeKit hue/saturation to RGB', () => {
   assert.deepStrictEqual(hsvToRgb(0, 0), [255, 255, 255]);
   assert.deepStrictEqual(hsvToRgb(360, 100), [255, 0, 0]);
 });
+
+test('synthetic Disconnection Complete matches the HCI layout noble parses', () => {
+  const { disconnectEvent } = require('..');
+  const e = disconnectEvent(0x0123, 0x08);
+  assert.strictEqual(hex(e), '04050400230108');
+  assert.strictEqual(e.readUInt8(0), 0x04); // HCI event packet
+  assert.strictEqual(e.readUInt8(1), 0x05); // Disconnection Complete
+  assert.strictEqual(e.readUInt16LE(4), 0x0123); // noble: data.readUInt16LE(4)
+  assert.strictEqual(e.readUInt8(6), 0x08); // noble: data.readUInt8(6)
+});
