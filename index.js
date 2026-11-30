@@ -16,8 +16,9 @@
  *
  * Adapter resets: every noble instance sends HCI Reset when it starts (another plugin, a scan script).
  * The controller then drops all links without a Disconnection Complete event, and noble keeps the dead
- * link forever: writes without response still "succeed" and nothing reconnects. watchAdapter() and the
- * write acknowledgement check detect this and hand noble the missing event (see forgetLink).
+ * link forever: writes without response still "succeed" and nothing reconnects. The kernel keeps it too,
+ * and reconnects then silently reuse it. watchAdapter() and the write acknowledgement check detect this,
+ * make the kernel drop the link and hand noble the missing event (see LedBleLink.drop).
  * Both rely on internals of the pinned @stoprocent/noble 2.3.2.
  */
 const path = require('path');
@@ -38,6 +39,8 @@ const UNREACHABLE_AFTER_MS = 120000;
 const ACK_TIMEOUT_MS = SUPERVISION_MS + 2000;
 // tell the user when a command had to wait this long for the connection
 const SLOW_COMMAND_MS = 3000;
+// after HCI Disconnect, wait this long for a real Disconnection Complete before assuming a dead link
+const DROP_GRACE_MS = 1000;
 
 const HCI_EVENT_PKT = 0x04;
 const EVT_DISCONN_COMPLETE = 0x05;
@@ -237,16 +240,25 @@ class LedBleLink {
     }, ACK_TIMEOUT_MS);
   }
 
-  /** The link is dead but noble does not know it: tell noble, which then fires 'disconnect'. */
+  /** The link is dead but nothing knows it: make the kernel and noble drop it, then 'disconnect' fires. */
   drop(why) {
-    if (!this.connected) return;
+    if (!this.connected || this.dead) return;
     this.log.info(`[${this.name}] ${why}, reconnecting`);
     this.dead = true;
-    if (!forgetLink(this.peripheral)) {
-      this.dead = false;
-      this.char = null;
-      if (this.onLost) this.onLost(true);
-    }
+    // The kernel keeps its own record of the link, and noble's HCI socket connects through kernel
+    // L2CAP sockets, which reuse that record: every reconnect would "succeed" on the dead link without
+    // reaching the radio. HCI Disconnect makes the kernel drop it (the controller rejects the unknown
+    // handle). A link that is in fact alive is closed for real and reports Disconnection Complete itself.
+    const handle = linkHandle(this.peripheral);
+    if (handle !== null) noble._bindings._hci.disconnect(handle);
+    setTimeout(() => {
+      if (!this.dead) return; // the real disconnect arrived
+      if (!forgetLink(this.peripheral)) {
+        this.dead = false;
+        this.char = null;
+        if (this.onLost) this.onLost(true);
+      }
+    }, DROP_GRACE_MS);
   }
 
   async close() {
