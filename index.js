@@ -41,6 +41,7 @@ const ACK_TIMEOUT_MS = SUPERVISION_MS + 2000;
 const SLOW_COMMAND_MS = 3000;
 // after HCI Disconnect, wait this long for a real Disconnection Complete before assuming a dead link
 const DROP_GRACE_MS = 1000;
+const WRITE_TIMEOUT_MS = 5000;
 
 const HCI_EVENT_PKT = 0x04;
 const EVT_DISCONN_COMPLETE = 0x05;
@@ -238,7 +239,15 @@ class LedBleLink {
     if (!this.connected) throw new Error('not connected');
     const wait = this.lastWrite + FRAME_GAP_MS - Date.now();
     if (wait > 0) await sleep(wait);
-    await withTimeout(this.char.writeAsync(buf, true), 5000, 'write');
+    try {
+      await withTimeout(this.char.writeAsync(buf, true), WRITE_TIMEOUT_MS, 'write');
+    } catch (e) {
+      // noble sends a write without response at once unless an earlier request is still waiting for
+      // its answer. On a link that has died that answer never comes and every later write waits behind
+      // it, while the link still looks connected: drop it so the next attempt reconnects.
+      this.drop('a write did not go out');
+      throw e;
+    }
     this.lastWrite = Date.now();
     clearTimeout(this.ackTimer);
     this.ackTimer = setTimeout(() => {
@@ -356,7 +365,11 @@ class LedBleAccessory {
   async sendDiff() {
     const s = this.state;
     const p = this.sent;
+    // A frame whose write fails or times out may still reach the strip. Until a write is confirmed the
+    // strip's state is unknown, so the next wish is sent even when it equals the last confirmed one
+    // (switching on, a stuck write, then off again must still send "off").
     if (s.on !== p.on) {
+      p.on = undefined;
       await this.link.write(s.on ? cmd.on() : cmd.off());
       p.on = s.on;
       if (s.on) p.hue = p.sat = p.bri = undefined; // after power-on always restore colour and brightness
@@ -365,12 +378,14 @@ class LedBleAccessory {
     if (!s.on) return;
     if (s.hue !== p.hue || s.sat !== p.sat) {
       const [r, g, b] = hsvToRgb(s.hue, s.sat);
+      p.hue = p.sat = undefined;
       await this.link.write(cmd.color(r, g, b));
       p.hue = s.hue;
       p.sat = s.sat;
       this.log.debug(`[${this.name}] colour ${r},${g},${b}`);
     }
     if (s.bri !== p.bri) {
+      p.bri = undefined;
       await this.link.write(cmd.brightness(s.bri));
       p.bri = s.bri;
       this.log.debug(`[${this.name}] brightness ${s.bri}`);
@@ -470,4 +485,4 @@ module.exports.hsvToRgb = hsvToRgb;
 module.exports.cmd = cmd;
 module.exports.disconnectEvent = disconnectEvent;
 // for tests only
-module.exports._internals = { getNoble, watchAdapter, hasUnsentPackets, LedBleLink };
+module.exports._internals = { getNoble, watchAdapter, hasUnsentPackets, LedBleLink, LedBleAccessory };

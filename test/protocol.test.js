@@ -47,3 +47,47 @@ test('synthetic Disconnection Complete matches the HCI layout noble parses', () 
   assert.strictEqual(e.readUInt16LE(4), 0x0123); // noble: data.readUInt16LE(4)
   assert.strictEqual(e.readUInt8(6), 0x08); // noble: data.readUInt8(6)
 });
+
+test('a write that fails leaves the strip state unknown, so switching back is still sent', async () => {
+  const { LedBleAccessory } = require('..')._internals;
+  const frames = [];
+  let fail = true;
+  const dev = {
+    name: 'test',
+    log: { info() {}, debug() {} },
+    state: { on: false, hue: 0, sat: 0, bri: 100 },
+    sent: { on: false, hue: 0, sat: 0, bri: 100 },
+    link: {
+      async write(buf) {
+        frames.push(hex(buf)); // the frame may reach the strip even when the write is not confirmed
+        if (fail) throw new Error('timeout: write');
+      },
+    },
+  };
+  const sendDiff = () => LedBleAccessory.prototype.sendDiff.call(dev);
+  const dirty = () => LedBleAccessory.prototype.dirty.call(dev);
+
+  dev.state.on = true;
+  await assert.rejects(sendDiff(), /timeout: write/);
+  dev.state.on = false; // the user switches it off again in the Home app
+  assert.strictEqual(dirty(), true);
+  fail = false;
+  await sendDiff();
+  assert.deepStrictEqual(frames, [hex(cmd.on()), hex(cmd.off())]);
+  assert.strictEqual(dirty(), false);
+});
+
+test('a write that never goes out drops the link so the next attempt reconnects', async (t) => {
+  const { LedBleLink } = require('..')._internals;
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const link = new LedBleLink({ info() {}, debug() {} }, 'c0:00:00:00:00:01', 'test');
+  link.peripheral = { state: 'connected', disconnectAsync: async () => {} };
+  link.char = { writeAsync: () => new Promise(() => {}) }; // stuck behind a request that never gets its answer
+  let dropped = null;
+  link.drop = (why) => { dropped = why; };
+  const pending = link.write(cmd.off());
+  t.mock.timers.tick(5000);
+  await assert.rejects(pending, /timeout: write/);
+  assert.match(dropped, /write did not go out/);
+  await link.close();
+});
